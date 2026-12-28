@@ -1,4 +1,4 @@
 interface:
   display_name: "仿片生成"
-  short_description: "开始仿片时先选配音音色，再核对文案、选择飞影数字人，用剪映 MCP 替换人物并逐镜复查"
-  default_prompt: "用 $video-remake 制作仿片。第一轮先让我选音色并核对文案，配音试听确认后再问我选飞影里的谁，最后确认三方差异，用剪映 MCP 制作和复查。"
+  short_description: "开场一次收齐资料，选定音色和飞影数字人，再用剪映 MCP 替换人物并逐镜复查"
+  default_prompt: "用 $video-remake 开始仿片。首轮先问我用哪个音色，同时核对原片和文案、选择飞影数字人，把替换素材与交付要求等缺项一次列全。资料齐备后再生成，每一步都和我确认。"
