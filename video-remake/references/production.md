@@ -9,7 +9,7 @@
 1. 只列本次用户提供的、明确可复用的参考音频或已授权的音色库。核实名称、样本路径、时长、可听片段、说话人和用户授权，排除上一集成品、背景音乐与多人交谈。仅知道名称却找不到对应参考时，问用户选择正确样本或提供音频。避免让用户发送 API 密钥。涉及可识别真人时，提示“涉及真人形象或声音，请确保已取得必要授权，并合理使用。” 同一会话已提示过就不重复。
 2. 把用户所说的 seedudio1.0 对应到本机使用的 `seed-audio-1.0`。本技能的 [seed_audio.py](../scripts/seed_audio.py) 使用参考音频模式，要求本地可读样本。若用户指定只有服务端 ID 的音色，先核实该 ID 对应的 Seed-Audio 1.0 调用方式，不把 ID 当作文件或换供应商。参考方式不可用时说明缺口，保留已完成的稿件。
 3. 原稿段落和实际请求不一定相等。核对当前服务限制，按完整语义、换人和气口分段，长段可拆成 P0001a、P0001b，过短同角色句可合并。建立段号和请求编号的映射，拼回后逐字对定稿，报出实际请求数。用户指定的读法另记发音表，任何送读文本的变化先展示确认。
-4. 对照本项目已有音频、请求编号及段落指纹，确定哪些需要新配。下例仅预检，默认原速，`--speed` 是本地 FFmpeg 调速。实际运行前替换示例变量。
+4. 对照本项目已有音频、请求编号及段落指纹，确定哪些需要新配。多段按下方 [批量配音](#批量配音) 执行。以下命令仅用于单段预检，默认原速，`--speed` 是本地 FFmpeg 调速。实际运行前替换示例变量。
 
 ```powershell
 $S = Join-Path $HOME '.codex\skills\video-remake\scripts'
@@ -28,6 +28,42 @@ python "$S\seed_audio.py" $line $ref $job --speed 1 --submit $fingerprint
 
 7. 每段在同一目录保留 `receipt.json` 与 `voice.wav`。`wav_saved` 需核对指纹、时长、哈希及内容，`reused=true` 不再提交。`request_started`、`outcome_unknown` 或超时先查原请求、文件和账单。`response_received_download_pending` 先按原请求找回下载，`local_processing_error` 先查本地音频。`provider_error` 或无效回执先查原因及扣费，不能删除回执或换目录绕开。确需重做，列出原编号、改动、重做范围和费用，经同意后建新版本。脚本本身不查询账单，也不会自动重试。
 8. 清点全部段号，实听人名、品牌、字母、数量、单位、多音字、停顿、重复和尾字。按角色和实测时长保留顺序及累计时间。若要合并驱动，核对音频参数，拼接后再检查接缝、顺序和总时长。确认录音版本后再传飞影。
+
+## 批量配音
+
+多段默认用一个 `--batch` 进程，最多 5 条同时执行。每完成一条就补下一条，跨角色、跨音色合计最多 5 条。先检查本项目有没有仍在执行的请求，等在途任务结束并核对回执后再启动，不能同时开多个批次或另外循环调用单段命令。用户指定更低并发或账户限制更低时，用 `--workers 1` 至 `--workers 4` 降低并发。不要把一段拆成 5 条来凑数。
+
+由代理按定稿顺序生成 UTF-8 的 `配音清单.json`。逐项核对文本和参考音频确属用户已确认的资料。路径相对清单所在目录，也可用绝对路径。每个段号唯一，使用字母、数字、下划线或连字符。示例如下。
+
+```json
+{
+  "output": "配音_v1",
+  "segments": [
+    {"id": "P0001", "text": "定稿_v1/speech/P0001.txt", "reference": "主持人.wav", "speed": 1.0},
+    {"id": "P0003", "text": "定稿_v1/speech/P0003.txt", "reference": "旁白.wav", "speed": 1.0}
+  ]
+}
+```
+
+先做离线预检。批量模式沿用单段的 `配音_v1/段号/receipt.json` 和 `voice.wav`，续作使用同一目录与段号。不能用改目录、换段号或删回执绕过旧请求。
+
+```powershell
+$S = Join-Path $HOME '.codex\skills\video-remake\scripts'
+$manifest = '.\配音清单.json'
+$plan = python "$S\seed_audio.py" --batch $manifest --workers 5 | ConvertFrom-Json
+$plan.counts
+$plan.items | Select-Object id,status,chars,speed,reused
+```
+
+- 只有顶层 `status=preflight` 才可计划新请求。`counts.preflight` 是拟新发条数，`wav_saved` 是已校验可复用的结果。按实际待配段号、字数、声音、并发数、外发范围和费用向用户说明。用户只授权其中一部分时，仅保留获准段落并重新预检。
+- `batch_blocked` 表示有输入、文件或旧回执需核对，整批本次尚未发出。先按上文第 7 项处理。整批已完成则返回 `wav_saved`，不要再次提交。
+- 明确取得本次授权后才执行以下命令，沿用预检时相同的并发数和顶层批次指纹。凭据沿用单段配置。指纹不代表授权。不要把预检和提交合写成自动执行的脚本。
+
+```powershell
+python "$S\seed_audio.py" --batch $manifest --workers 5 --submit $plan.fingerprint
+```
+
+提交时重新检查全批。若 `fingerprint_mismatch`，先核对变动和授权范围。执行中收到 HTTP 429、超时、文件异常或其他未成功结果就停止派发，等待已发请求结束，保留各自回执。顶层 `batch_incomplete` 时逐段核查 `items`，`not_submitted` 表示尚未派发，不等于失败。先查原单，不自动重试或补扣。处理完异常后，按仍有效的授权范围仅对未发段重新预检，另行重做须确认费用。按清单顺序整理音频，不能按返回先后拼接。以上并发规则不适用于飞影或剪映。
 
 ## 飞影
 

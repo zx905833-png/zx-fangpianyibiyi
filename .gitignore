@@ -2,6 +2,9 @@
 /*
 !/.gitignore
 !/README.md
+!/tests/
+/tests/*
+!/tests/test_seed_audio.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
