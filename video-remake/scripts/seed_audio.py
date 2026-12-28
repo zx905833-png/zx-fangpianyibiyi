@@ -101,12 +101,52 @@ def write_receipt(path, record, *, first=False):
         os.replace(target, path)
 
 
+def config_pointer():
+    """个人目录仅保存配置文件的路径，不复制密钥。"""
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    return home / "video-remake" / "seed-config.path"
+
+
+def _credential(config=None):
+    """固定选用最高优先级来源，遇到缺失或无效配置时不改用其他账号。"""
+    source = "none"
+    try:
+        if config is not None:
+            source = "explicit"
+        elif "SEED_AUDIO_API_KEY" in os.environ:
+            source = "environment"
+            key = os.environ["SEED_AUDIO_API_KEY"]
+        elif "SEED_AUDIO_CONFIG" in os.environ:
+            source = "config_env"
+            config = os.environ["SEED_AUDIO_CONFIG"]
+        else:
+            lines = config_pointer().read_text(encoding="utf-8-sig").splitlines()
+            source = "user_pointer"
+            if len(lines) != 1 or not Path(lines[0]).is_absolute():
+                return "invalid", source, None
+            config = lines[0]
+        if source != "environment":
+            data = json.loads(Path(config).read_text(encoding="utf-8-sig"))
+            key = data.get("api_key") if isinstance(data, dict) else None
+        if not isinstance(key, str) or not re.fullmatch(r"[!-~]+", key.strip(" ")):
+            return "invalid", source, None
+        return "configured", source, key.strip(" ")
+    except FileNotFoundError:
+        return "missing", source, None
+    except (OSError, ValueError, TypeError, RuntimeError):
+        return "invalid", source if source != "none" else "user_pointer", None
+
+
+def credential_status(config=None):
+    """只验证本地配置，结果不包含文件路径、凭据或远程鉴权结论。"""
+    status, source, _ = _credential(config)
+    return {"status": status, "source": source}
+
+
 def generate(args, record, receipt, target, payload):
-    key = (json.loads(args.config.read_text(encoding="utf-8-sig")).get("api_key")
-           if args.config else os.environ.get("SEED_AUDIO_API_KEY"))
-    if not isinstance(key, str) or not key.strip():
-        return dict(record, status="missing_key")
-    key = key.strip()
+    status, _, key = _credential(args.config)
+    if not key:
+        return dict(record, status="missing_key" if status == "missing" else "invalid_key")
     record.update(status="request_started", request_id=str(uuid.uuid4()),
                   started_at=datetime.now(timezone.utc).isoformat())
     write_receipt(receipt, record, first=True)
@@ -307,7 +347,7 @@ def main():
     parser.add_argument("--workers", type=int, choices=range(1, MAX_WORKERS + 1),
                         help="批量并发数，默认 5，最多 5")
     parser.add_argument("--submit", metavar="FINGERPRINT", help="传入预检指纹后提交一次")
-    parser.add_argument("--config", type=Path, help="本地 JSON 配置文件，默认从 SEED_AUDIO_API_KEY 取值")
+    parser.add_argument("--config", type=Path, help="本地 JSON 配置文件，优先于环境变量和个人配置指针")
     args = parser.parse_args()
     single = (args.text, args.reference, args.directory)
     if args.batch is not None:

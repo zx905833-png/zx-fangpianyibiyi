@@ -5,6 +5,7 @@
 !/tests/
 /tests/*
 !/tests/test_seed_audio.py
+!/tests/test_preflight.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
@@ -15,9 +16,11 @@
 !/video-remake/agents/openai.yaml
 /video-remake/references/*
 !/video-remake/references/production.md
+!/video-remake/references/connections.md
 !/video-remake/references/review.md
 /video-remake/scripts/*
 !/video-remake/scripts/crosscheck.py
 !/video-remake/scripts/manuscript.py
 !/video-remake/scripts/seed_audio.py
+!/video-remake/scripts/preflight.py
 !/video-remake/scripts/video_qc.py

@@ -201,5 +201,80 @@ class BatchTests(unittest.TestCase):
         self.check_interruption(TimeoutError(), "outcome_unknown")
 
 
+class CredentialTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = {"CODEX_HOME": str(self.root)}
+        env = patch.object(seed_audio.os, "environ", self.env)
+        self.addCleanup(env.stop)
+        env.start()
+        api = patch.object(seed_audio, "request", return_value=(403, "", b""))
+        self.addCleanup(api.stop)
+        self.request = api.start()
+        self.pointer = self.root / "video-remake" / "seed-config.path"
+        self.pointer.parent.mkdir()
+        self.file = self.root / "本地 配置.json"
+        self.file.write_text('{"api_key":"offline-file"}', encoding="utf-8-sig")
+
+    def check_status(self, status, source, config=None):
+        self.assertEqual(seed_audio.credential_status(config), {"status": status, "source": source})
+        self.request.assert_not_called()
+
+    def test_priority_and_missing_sources(self):
+        self.assertEqual(seed_audio.config_pointer(), self.pointer)
+        self.check_status("missing", "none")
+        self.pointer.write_text(str(self.file) + "\n", encoding="utf-8-sig")
+        self.check_status("configured", "user_pointer")
+        self.env["SEED_AUDIO_CONFIG"] = str(self.root / "missing.json")
+        self.check_status("missing", "config_env")
+        self.env["SEED_AUDIO_CONFIG"] = str(self.file)
+        self.check_status("configured", "config_env")
+        self.env["SEED_AUDIO_API_KEY"] = "offline-environment"
+        self.check_status("configured", "environment")
+        self.check_status("missing", "explicit", self.root / "missing.json")
+        self.check_status("configured", "explicit", self.file)
+
+    def test_invalid_pointer_and_key_do_not_fall_back(self):
+        for value in ("", "relative.json", f"{self.file}\n{self.file}"):
+            self.pointer.write_text(value, encoding="utf-8")
+            self.check_status("invalid", "user_pointer")
+        self.pointer.write_text(str(self.root / "absent.json"), encoding="utf-8")
+        self.check_status("missing", "user_pointer")
+        self.env["SEED_AUDIO_CONFIG"] = str(self.file)
+        for bad in ("", "  ", "key\r\nbad", "raw\x00", "非 ASCII"):
+            self.env["SEED_AUDIO_API_KEY"] = bad
+            self.check_status("invalid", "environment")
+        self.env["SEED_AUDIO_API_KEY"] = "offline-environment"
+        for data in ("{", "[]", "{}", '{"api_key": 123}', '{"api_key":"cross\\nline"}'):
+            self.file.write_text(data, encoding="utf-8")
+            self.check_status("invalid", "explicit", self.file)
+
+    def test_offline_preflight_and_approved_generation_use_expected_source(self):
+        self.pointer.write_text(str(self.file), encoding="utf-8")
+        line, ref = self.root / "line.txt", self.root / "ref.wav"
+        line.write_text("测试", encoding="utf-8")
+        with wave.open(str(ref), "wb") as wav:
+            wav.setparams((1, 2, 48000, 0, "NONE", "NONE"))
+            wav.writeframes(b"\x10\x00\xf0\xff" * 20)
+        import argparse
+        args = argparse.Namespace(text=line, reference=ref, directory=self.root / "output",
+                                  speed=1.0, submit=None, config=None)
+        with patch.object(seed_audio, "_credential", side_effect=AssertionError("预检读取了凭据")):
+            plan = seed_audio.run(args)
+        args.submit = plan["fingerprint"]
+        self.env["SEED_AUDIO_API_KEY"] = "\n"
+        self.assertEqual(seed_audio.run(args)["status"], "invalid_key")
+        self.request.assert_not_called()
+        del self.env["SEED_AUDIO_API_KEY"]
+        response = seed_audio.run(args)
+        self.assertEqual(response["status"], "provider_error")
+        self.assertEqual(self.request.call_args.args[2]["X-Api-Key"], "offline-file")
+        raw = (args.directory / "receipt.json").read_text(encoding="utf-8")
+        self.assertNotIn("offline-file", raw)
+        self.assertNotIn(self.file.name, raw)
+
+
 if __name__ == "__main__":
     unittest.main()
