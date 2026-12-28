@@ -74,7 +74,7 @@ def read_shots(path, media, errors, *, inserts=False):
                     valid = False
                     continue
                 start, end = map(int, pair)
-                if not start < end <= media[side]["duration_ms"]:
+                if start >= end or (side in media and end > media[side]["duration_ms"]):
                     errors.append(f"{tag} {label}时码倒置、为空或越界 {start}–{end} ms")
                     valid = False
                 shot[side] = [start, end]

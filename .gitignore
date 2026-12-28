@@ -8,6 +8,8 @@
 !/tests/test_preflight.py
 !/tests/test_cut_report.py
 !/tests/test_insert_edges.py
+!/tests/test_host_review.py
+!/tests/test_placement_review.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
@@ -28,3 +30,4 @@
 !/video-remake/scripts/preflight.py
 !/video-remake/scripts/video_qc.py
 !/video-remake/scripts/cut_report.py
+!/video-remake/scripts/host_review.py
