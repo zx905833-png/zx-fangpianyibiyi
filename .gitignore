@@ -6,6 +6,8 @@
 /tests/*
 !/tests/test_seed_audio.py
 !/tests/test_preflight.py
+!/tests/test_cut_report.py
+!/tests/test_insert_edges.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
@@ -18,9 +20,11 @@
 !/video-remake/references/production.md
 !/video-remake/references/connections.md
 !/video-remake/references/review.md
+!/video-remake/references/presenter.md
 /video-remake/scripts/*
 !/video-remake/scripts/crosscheck.py
 !/video-remake/scripts/manuscript.py
 !/video-remake/scripts/seed_audio.py
 !/video-remake/scripts/preflight.py
 !/video-remake/scripts/video_qc.py
+!/video-remake/scripts/cut_report.py

@@ -16,7 +16,7 @@ python -B -X utf8 "$S\preflight.py" --workdir .
 | --- | --- | --- |
 | 从文案生成完整仿片 | 不加参数 | 飞影、剪映 |
 | 已有确认 WAV，仍要生成数字人并剪辑 | `--needs hifly jianying` | 飞影、剪映 |
-| 已有确认数字人和声音，只使用剪映制作 | `--needs jianying` | 剪映 |
+| 已有带声音的新主播口播或数字人，只使用剪映制作 | `--needs jianying` | 剪映 |
 | 只生成语音 | `--needs seed` | 无 MCP 要求 |
 | 已有成片，只在本地核查 | `--needs media` | 无 MCP 要求 |
 | 只审稿 | `--needs review` | 无 MCP 要求 |
