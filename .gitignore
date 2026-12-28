@@ -1,0 +1,20 @@
+# 只跟踪可公开的技能文件。项目素材、凭据、回执与导出物默认不进入仓库。
+/*
+!/.gitignore
+!/README.md
+!/video-remake/
+/video-remake/*
+!/video-remake/SKILL.md
+!/video-remake/agents/
+!/video-remake/references/
+!/video-remake/scripts/
+/video-remake/agents/*
+!/video-remake/agents/openai.yaml
+/video-remake/references/*
+!/video-remake/references/production.md
+!/video-remake/references/review.md
+/video-remake/scripts/*
+!/video-remake/scripts/crosscheck.py
+!/video-remake/scripts/manuscript.py
+!/video-remake/scripts/seed_audio.py
+!/video-remake/scripts/video_qc.py
