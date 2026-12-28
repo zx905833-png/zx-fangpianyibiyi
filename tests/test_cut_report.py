@@ -50,6 +50,15 @@ class CutReportTests(unittest.TestCase):
         self.assertNotIn("private", page)
         self.assertNotIn(str(self.root), page)
         self.assertFalse(list(dest.rglob("*.mp4")))
+        with (dest / "剪映标记文案.csv").open(encoding="utf-8-sig", newline="") as f:
+            marks = list(csv.DictReader(f))
+        self.assertEqual([r["编号"] for r in marks], ["D1", "D2"])
+        self.assertEqual(marks[0]["成片落点"], "00:00:01.150")
+        for text in ("标识不符", "甲 & 乙", "核实后保留", "原片 00:00:00.000"):
+            self.assertIn(text, marks[0]["标记文字"])
+        self.assertNotIn("原片 00:", marks[1]["标记文字"])
+        self.assertTrue(all(r["剪映核实状态"] == "未核实" for r in marks))
+        self.assertNotIn("private", str(marks))
         with (dest / "差异.csv").open(encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             self.assertEqual(reader.fieldnames, cut_report.FIELDS[:5])

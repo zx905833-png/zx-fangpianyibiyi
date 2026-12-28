@@ -149,6 +149,26 @@ if(player.dataset.src)player.src=player.dataset.src;
 """
 
 
+def write_marker_text(rows, path):
+    """准备可逐条粘贴到剪映标记的文字。此处不操作或验证草稿。"""
+    with path.open("x", encoding="utf-8-sig", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["编号", "成片落点", "标记文字", "剪映核实状态"])
+        for row in rows:
+            start, end = map(tc, row["output"])
+            parts = [f'{row["id"]} {row["status"]}', row["detail"], f"{start}–{end}"]
+            if "source" in row:
+                parts.append("原片 " + tc(row["source"][0]))
+            if row["source_text"]:
+                parts.append("原字幕「" + row["source_text"] + "」")
+            if row["host_text"]:
+                parts.append("实说「" + row["host_text"] + "」")
+            if row["decision"]:
+                parts.append(row["decision"])
+            text = "｜".join(" ".join(part.splitlines()) for part in parts)
+            writer.writerow([row["id"], start, text, "未核实"])
+
+
 def build(video, csv_path, dest, source=None):
     dest = dest.absolute()
     if dest.exists() or dest.is_symlink():
@@ -172,6 +192,7 @@ def build(video, csv_path, dest, source=None):
             writer.writerows(rows)
         mark(argparse.Namespace(csv=sheet, duration_ms=media["output"]["duration_ms"],
                                 srt=stage / "差异标记.srt"))
+        write_marker_text(rows, stage / "剪映标记文案.csv")
         for side, item in media.items():
             frames(item, side, rows, stage)
         url = escape(clip_url(video.resolve(), dest))
@@ -183,7 +204,8 @@ def build(video, csv_path, dest, source=None):
 <small id="note">如未载入或路径已变，请在下方选择本次成片。</small>
 <label>选择成片 <input type="file" accept="video/*"></label>
 <p><label>筛选 <select><option value="">全部状态</option>{options}</select></label>
- · <a href="差异.csv" download>差异清单</a> · <a href="差异标记.srt" download>外挂标记</a></p>
+ · <a href="差异.csv" download>差异清单</a> · <a href="差异标记.srt" download>外挂标记</a>
+ · <a href="剪映标记文案.csv" download>剪映标记文案（需在草稿核实）</a></p>
 <small>点击定位按钮跳到成片入点。两侧时码各自从首帧起算，精度为毫秒。
 图片仅供抽查，人物残留和转场仍需逐帧复核。</small></aside>
 <section>{''.join(card(row) for row in rows)}</section></main><script>{SCRIPT}</script></html>"""

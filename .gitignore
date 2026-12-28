@@ -10,6 +10,7 @@
 !/tests/test_insert_edges.py
 !/tests/test_host_review.py
 !/tests/test_placement_review.py
+!/tests/test_voice_review.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
