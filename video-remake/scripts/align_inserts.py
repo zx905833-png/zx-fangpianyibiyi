@@ -186,7 +186,7 @@ class Mapping:
 
 def spans(path, source_rate):
     if path.suffix.lower() == ".json":
-        # 兼容旧工程和新透明轨。绝不读取旧成片坐标来预测新位置。
+        # 兼容原有工程和新版分段视频清单。绝不读取旧成片坐标来预测新位置。
         for r in read_json(path):
             key = r["shot_id"] if "shot_id" in r else r["id"]
             if "source_in_ms" in r and "source_out_ms" in r:

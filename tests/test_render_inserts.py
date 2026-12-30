@@ -1,4 +1,4 @@
-"""合成样片验证透明轨切点、原声保留与拒绝未确认输入。"""
+"""合成样片验证独立素材、轨道位置、空档、原声保留与拒绝未确认输入。"""
 import csv
 import json
 from pathlib import Path
@@ -11,12 +11,21 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "video-remake" / "scripts" / "render_inserts.py"
 FIELDS = "shot_id source_in_ms source_out_ms output_in_ms output_out_ms action note".split()
+TRACK_FIELDS = "shot_id file start_frame end_frame output_in_ms output_out_ms source_in_ms source_out_ms note".split()
 FF = ["ffmpeg", "-nostdin", "-v", "error", "-n"]
 
 
 def write(path, header, rows):
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         csv.writer(f).writerows([header, *rows])
+
+
+def frame_colors(path):
+    # 按解码顺序取每帧中心像素，能同时检查边界颜色、帧数和意外黑帧。
+    rgb = subprocess.check_output([*FF, "-i", path, "-vf", "format=rgb24,crop=1:1:iw/2:ih/2",
+                                   "-fps_mode", "passthrough", "-f", "rawvideo", "-"], timeout=20)
+    pixels = zip(rgb[::3], rgb[1::3], rgb[2::3])
+    return "".join("RGB"[p.index(max(p))] if max(p) > 95 else "?" for p in pixels)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "需要 FFmpeg 和 ffprobe")
@@ -51,42 +60,60 @@ class TestRenderInserts(unittest.TestCase):
         self.assertEqual(proc.returncode == 0, success, text)
         return text
 
-    def test_single_frame_alpha_preview_and_audio(self):
+    def write_two_inserts(self):
         write(self.csv, FIELDS, [
             ["B", 200, 400, 400, 601, "保留", "不同帧率"],
             ["A", 120, 153, 167, 200, "保留", "单帧"],
         ])
-        self.cli("--preview", success=True)
-        overlay = self.dest / "overlay.mov"
-        preview = self.dest / "preview.mp4"
+
+    def test_two_independent_clips_and_frame_positions(self):
+        self.write_two_inserts()
+        self.cli(success=True)
+        names = ["clips/0001.mp4", "clips/0002.mp4"]
+        self.assertEqual(sorted(p.relative_to(self.dest).as_posix()
+                                for p in self.dest.rglob("*.mp4")), names)
+        self.assertFalse(list(self.dest.rglob("*.mov")))
         cuts = json.loads((self.dest / "cuts.json").read_text(encoding="utf-8"))
         self.assertEqual([(r["src"], r["stop"], r["start"], r["end"]) for r in cuts],
                          [(3, 4, 5, 6), (5, 10, 12, 18)])
-        alpha = subprocess.check_output([*FF, "-i", overlay, "-vf", "alphaextract,format=gray",
-                                         "-f", "rawvideo", "-"], timeout=20)
-        self.assertEqual(len(alpha), 96 * 54 * 30)
-        for i in range(30):
-            self.assertEqual(set(alpha[i*5184:(i+1)*5184]), {255 if i == 5 or 12 <= i < 18 else 0})
-        self.assertEqual(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a",
-                                                  "-show_entries", "stream=index", overlay]), b"")
-        rgb = subprocess.check_output([*FF, "-i", preview, "-pix_fmt", "rgb24",
-                                       "-f", "rawvideo", "-"], timeout=20)
-        for i in (4, 5, 6):
-            center = (i*5184 + 27*96 + 48)*3
-            r, g, b = rgb[center:center+3]
-            self.assertGreater(r-b if i == 5 else b-r, 150)
+        self.assertEqual([(r["shot_id"], r["file"], r["note"]) for r in cuts],
+                         [("A", names[0], "单帧"), ("B", names[1], "不同帧率")])
+        with (self.dest / "track.csv").open(encoding="utf-8-sig", newline="") as stream:
+            header, *rows = csv.reader(stream)
+        self.assertEqual(header, TRACK_FIELDS)
+        self.assertEqual(rows, [["A", names[0], "5", "6", "167", "200", "120", "153", "单帧"],
+                                ["B", names[1], "12", "18", "400", "601", "200", "400", "不同帧率"]])
+        for name, expected in zip(names, ["R", "G"*6]):
+            path = self.dest / name
+            streams = json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries", "stream=codec_name,pix_fmt,start_time",
+                "-of", "json", path]))["streams"]
+            self.assertEqual(len(streams), 1)
+            self.assertEqual(streams[0]["codec_name"], "h264")
+            self.assertIn(streams[0]["pix_fmt"], {"yuv420p", "yuv422p", "yuv444p"})
+            self.assertEqual(float(streams[0]["start_time"]), 0)
+            self.assertEqual(frame_colors(path), expected)
+        self.assertIn("已存在", self.cli())
+
+    def test_single_frame_and_gaps_in_preview_keep_base_and_audio(self):
+        self.write_two_inserts()
+        self.cli("--preview", success=True)
+        self.assertFalse(list(self.dest.rglob("*.mov")))
+        preview = self.dest / "preview.mp4"
+        self.assertEqual(frame_colors(preview), "B"*5 + "R" + "B"*6 + "G"*6 + "B"*12)
+
         def sound(path):
             return subprocess.check_output([*FF, "-i", path, "-map", "0:a", "-c:a", "copy",
                                             "-f", "hash", "-hash", "SHA256", "-"])
         self.assertEqual(sound(self.base), sound(preview))
         self.assertNotEqual(sound(self.source), sound(preview))
-        self.assertIn("已存在", self.cli())
 
     def test_trim_or_retime_needs_confirmation(self):
         write(self.csv, FIELDS, [["A", 120, 160, 0, 200, "保留", "延长"]])
         self.assertIn("--allow-retime", self.cli())
         self.assertFalse(self.dest.exists())
         self.cli("--allow-retime", success=True)
+        self.assertEqual(frame_colors(self.dest / "clips" / "0001.mp4"), "R"*6)
 
     def test_voice_blocks_and_invalid_actions(self):
         voices = self.csv.parent / "voices.csv"

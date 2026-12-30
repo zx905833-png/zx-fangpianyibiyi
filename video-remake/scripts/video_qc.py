@@ -43,7 +43,7 @@ def probe(path, label, errors):
             "video": first, "audio": audio}
 
 
-def read_shots(path, media, errors, *, inserts=False):
+def read_shots(path, media, errors, *, inserts=False, allow_empty=False):
     seen, shots = set(), []
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = csv.DictReader(f)
@@ -80,7 +80,7 @@ def read_shots(path, media, errors, *, inserts=False):
                 shot[side] = [start, end]
             if valid:
                 shots.append(shot)
-    if not shots:
+    if not shots and not (inserts and allow_empty):
         errors.append("无有效插入素材" if inserts else "无有效镜头")
     if inserts:
         # 插画轨不覆盖整部成片，不能把主播单独出镜的区间算作缺口。

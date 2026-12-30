@@ -16,6 +16,8 @@
 !/tests/test_presenter_words.py
 !/tests/test_render_inserts.py
 !/tests/test_scan_material.py
+!/tests/test_material_audit.py
+!/tests/test_material_repair.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
@@ -43,3 +45,5 @@
 !/video-remake/scripts/presenter_words.py
 !/video-remake/scripts/render_inserts.py
 !/video-remake/scripts/scan_material.py
+!/video-remake/scripts/material_audit.py
+!/video-remake/scripts/material_repair.py

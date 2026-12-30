@@ -1,4 +1,4 @@
-"""生成逐帧复查图，核验原主持人复检、其他人原声保留记录及素材与口播的位置。"""
+"""生成逐帧复查图，核验原主持人、其他人原声、原片素材遗漏及插入位置。"""
 import argparse
 import bisect
 import csv
@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+import material_audit
 import video_qc as qc
 
 
@@ -121,13 +122,13 @@ def make_sheets(dest, media, pts):
     write_csv(dest / "sheets.csv", ["sheet", *COVER[1:]], rows)
 
 
-def prepare(video, dest, seconds, inserts, source, voices=None):
+def prepare(video, dest, seconds, inserts, source, voices=None, inventory=None):
     if dest.exists() or dest.is_symlink():
         raise ValueError("请使用新的终检目录，以保留原记录")
-    if source and not (inserts or voices):
-        raise ValueError("--source 需配合 --inserts 或 --voices")
-    if voices and not source:
-        raise ValueError("核对其他人原声时请用 --source 指定原片")
+    if source and not (inserts or voices or inventory):
+        raise ValueError("--source 需配合 --inventory、--inserts 或 --voices")
+    if (voices or inventory) and not source:
+        raise ValueError("核对其他人原声或清点素材时请用 --source 指定原片")
     video = video.resolve(strict=True)
     errors = []
     media = qc.probe(video, "成片", errors)
@@ -147,10 +148,20 @@ def prepare(video, dest, seconds, inserts, source, voices=None):
                     voices=kept, voices_sha256=digest(voices) if voices else None,
                     audio_end_ms=audio_end(media) if voices else None,
                     inserts_sha256=digest(inserts) if inserts else None)
+    if inventory:
+        total = streams["source"]["duration_ms"]
+        original = material_audit.load(inventory, total)
+        report, issues = material_audit.compare(original, total, clips, kept)
+        manifest.update(inventory_sha256=digest(inventory), source_sha256=digest(source),
+                        source_duration_ms=total)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         stage = Path(temp) / "review"
         stage.mkdir()
+        if inventory:
+            manifest["material_errors"] = material_audit.evidence(stage, streams, pts, report)
+            write_csv(stage / "素材去向.csv", material_audit.REPORT, report)
+            print(f"原片清点 {len(original)} 项，发现 {len(issues)} 个疑点。请核对素材去向.csv 和两侧截图。")
         make_sheets(stage, media, pts)
         write_csv(stage / "review.csv", REVIEW,
                   (dict(s, visual="待核实", audio="待核实") for s in parts))
@@ -234,7 +245,7 @@ def check_voice_picture(row, clips):
     return None
 
 
-def check(video, dest, inserts, voices=None):
+def check(video, dest, inserts, voices=None, inventory=None, source=None):
     info = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
     if digest(video) != info["sha256"]:
         raise ValueError("成片已变化，请对当前文件重新做全片终检")
@@ -242,6 +253,11 @@ def check(video, dest, inserts, voices=None):
         raise ValueError("保留素材表已变化，请重新确认各段位置")
     if voices and digest(voices) != info.get("voices_sha256"):
         raise ValueError("保留原声清单有变，请按本版原声重新复检")
+    if inventory or info.get("inventory_sha256"):
+        if not inventory or digest(inventory) != info.get("inventory_sha256"):
+            raise ValueError("原片清点表缺失或已变化，请按同一版清单核验素材去向")
+        if source and digest(source) != info["source_sha256"]:
+            raise ValueError("原片已变化，请重新清点素材")
     kept = info.get("voices", [])
     if bool(kept) != bool(info.get("voices_sha256")):
         raise ValueError("原声清单不完整")
@@ -257,6 +273,20 @@ def check(video, dest, inserts, voices=None):
     if (frame, ms) != (info["frames"], info["duration_ms"]):
         raise ValueError("终检未覆盖片尾")
     problems = []
+    if inventory:
+        total = info["source_duration_ms"]
+        original = material_audit.load(inventory, total)
+        report, issues = material_audit.compare(original, total, clips, kept)
+        problems.extend(issues)
+        problems.extend(info["material_errors"])
+        required = sum(row["decision"] == "应保留" for row in original)
+        matched = sum(r["result"] == "时段对应" for r in report)
+        missing = sum(r["result"] == "整段漏用" for r in report)
+        partial = sum(r["result"] == "部分漏用" for r in report)
+        print(f"应保留 {required} 次，时段对应 {matched} 次，整段漏用 {missing} 次，"
+              f"部分漏用 {partial} 次。已按原片独立清单核查，画面内容仍须对照。")
+    else:
+        print("未提供原片清点表，未检查素材遗漏，不可据此认定完整。")
     for row in read_records(dest / "review.csv", REVIEW, COVER, parts, problems):
         if row["visual"] != "未发现" or row["audio"] != "未发现" or not row["note"].strip():
             problems.append(f'{row["section"]} {row["start_ms"]}–{row["end_ms"]} ms，'
@@ -306,9 +336,10 @@ if __name__ == "__main__":
         sub.add_argument("dest", type=Path)
         sub.add_argument("--inserts", type=Path, help="按成片实测的保留素材 CSV")
         sub.add_argument("--voices", type=Path, help="原片中须保留的其他人原声 CSV，与画面清单独立")
+        sub.add_argument("--inventory", type=Path, help="剪前独立登记的全片素材清点表")
+        sub.add_argument("--source", type=Path, help="原片，用于核对素材范围与视频版本")
         if action == prepare:
             sub.add_argument("--seconds", type=int, default=30)
-            sub.add_argument("--source", type=Path, help="同时校验原片时码上限")
     args = vars(parser.parse_args())
     try:
         args.pop("action")(**args)
