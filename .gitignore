@@ -11,6 +11,11 @@
 !/tests/test_host_review.py
 !/tests/test_placement_review.py
 !/tests/test_voice_review.py
+!/tests/test_align_inserts.py
+!/tests/test_presenter_base.py
+!/tests/test_presenter_words.py
+!/tests/test_render_inserts.py
+!/tests/test_scan_material.py
 !/video-remake/
 /video-remake/*
 !/video-remake/SKILL.md
@@ -24,6 +29,7 @@
 !/video-remake/references/connections.md
 !/video-remake/references/review.md
 !/video-remake/references/presenter.md
+!/video-remake/references/alignment.md
 /video-remake/scripts/*
 !/video-remake/scripts/crosscheck.py
 !/video-remake/scripts/manuscript.py
@@ -32,3 +38,8 @@
 !/video-remake/scripts/video_qc.py
 !/video-remake/scripts/cut_report.py
 !/video-remake/scripts/host_review.py
+!/video-remake/scripts/align_inserts.py
+!/video-remake/scripts/presenter_base.py
+!/video-remake/scripts/presenter_words.py
+!/video-remake/scripts/render_inserts.py
+!/video-remake/scripts/scan_material.py
