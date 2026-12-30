@@ -7,6 +7,7 @@
 !/tests/test_seed_audio.py
 !/tests/test_preflight.py
 !/tests/test_cut_report.py
+!/tests/test_marker_guide.py
 !/tests/test_insert_edges.py
 !/tests/test_host_review.py
 !/tests/test_placement_review.py
@@ -39,6 +40,8 @@
 !/video-remake/scripts/preflight.py
 !/video-remake/scripts/video_qc.py
 !/video-remake/scripts/cut_report.py
+!/video-remake/scripts/marker_guide.py
+!/video-remake/scripts/marker_guide.html
 !/video-remake/scripts/host_review.py
 !/video-remake/scripts/align_inserts.py
 !/video-remake/scripts/presenter_base.py

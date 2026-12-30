@@ -1,4 +1,4 @@
-"""按成片差异明细生成本地审片页、两侧抽帧证据和独立标记字幕。"""
+"""按剪辑明细生成标记查询页和独立字幕。传入成片时同时生成抽帧审片页。"""
 import argparse
 import csv
 from html import escape
@@ -8,6 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
+import marker_guide
 import video_qc
 from crosscheck import mark, stamp
 
@@ -153,7 +154,8 @@ def write_marker_text(rows, path):
     """准备可逐条粘贴到剪映标记的文字。此处不操作或验证草稿。"""
     with path.open("x", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["编号", "成片落点", "标记文字", "剪映核实状态"])
+        writer.writerow(["编号", "成片落点", "标记文字", "剪映核实状态", "按入点排序的标记序号"])
+        order = {}
         for row in rows:
             start, end = map(tc, row["output"])
             parts = [f'{row["id"]} {row["status"]}', row["detail"], f"{start}–{end}"]
@@ -166,10 +168,17 @@ def write_marker_text(rows, path):
             if row["decision"]:
                 parts.append(row["decision"])
             text = "｜".join(" ".join(part.splitlines()) for part in parts)
-            writer.writerow([row["id"], start, text, "未核实"])
+            writer.writerow([row["id"], start, text, "未核实", order.setdefault(start, len(order)+1)])
 
 
-def build(video, csv_path, dest, source=None):
+def build(video, csv_path, dest, source=None, timeline_ms=None, timeline_fps=None):
+    if timeline_fps is not None and (not isinstance(timeline_fps, int) or timeline_fps < 1):
+        raise ValueError("时间线帧率须为正整数，非整数帧率请省略并使用毫秒时码")
+    if video is None:
+        if not timeline_ms or timeline_ms < 1 or source is not None:
+            raise ValueError("未提供成片时请用 --timeline-ms 指定剪辑总毫秒数，并省略 --source")
+    elif timeline_ms is not None:
+        raise ValueError("指定成片后使用实测时长，请省略 --timeline-ms")
     dest = dest.absolute()
     if dest.exists() or dest.is_symlink():
         raise ValueError("输出目录已存在，请使用新目录")
@@ -180,6 +189,7 @@ def build(video, csv_path, dest, source=None):
         media[side] = video_qc.probe(path.resolve(strict=True), video_qc.SIDES[side], [])
         if not media[side]["video"]:
             raise ValueError(video_qc.SIDES[side] + "缺视频轨")
+    duration = media["output"]["duration_ms"] if video else timeline_ms
     rows = read_rows(csv_path, media)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as scratch:
@@ -190,12 +200,16 @@ def build(video, csv_path, dest, source=None):
             writer = csv.DictWriter(f, fieldnames=FIELDS[:5], extrasaction="ignore")
             writer.writeheader()
             writer.writerows(rows)
-        mark(argparse.Namespace(csv=sheet, duration_ms=media["output"]["duration_ms"],
-                                srt=stage / "差异标记.srt"))
+        mark(argparse.Namespace(csv=sheet, duration_ms=duration, srt=stage / "差异标记.srt"))
         write_marker_text(rows, stage / "剪映标记文案.csv")
+        link = clip_url(video.resolve(), dest) if video else ""
+        marker_guide.from_report(rows, video.name if video else csv_path.stem, duration, link, stage, timeline_fps)
+        if video is None:
+            stage.rename(dest)
+            return
         for side, item in media.items():
             frames(item, side, rows, stage)
-        url = escape(clip_url(video.resolve(), dest))
+        url = escape(link)
         options = "".join(f"<option>{escape(s)}</option>" for s in sorted({r["status"] for r in rows}))
         page = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>成片差异核对</title><style>{STYLE}</style>
@@ -203,6 +217,7 @@ def build(video, csv_path, dest, source=None):
 <video controls preload="metadata" data-src="{url}"></video>
 <small id="note">如未载入或路径已变，请在下方选择本次成片。</small>
 <label>选择成片 <input type="file" accept="video/*"></label>
+<p><a href="标记说明.html">按标记序号、时间或关键词查说明</a> · <a href="标记说明_仅审片.srt" download>审片提示字幕</a></p>
 <p><label>筛选 <select><option value="">全部状态</option>{options}</select></label>
  · <a href="差异.csv" download>差异清单</a> · <a href="差异标记.srt" download>外挂标记</a>
  · <a href="剪映标记文案.csv" download>剪映标记文案（需在草稿核实）</a></p>
@@ -215,8 +230,11 @@ def build(video, csv_path, dest, source=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for param in ("video", "csv_path", "dest"):
+    parser.add_argument("video", type=Path, nargs="?", help="已导出的成片。未导出时使用 --timeline-ms")
+    for param in ("csv_path", "dest"):
         parser.add_argument(param, type=Path)
+    parser.add_argument("--timeline-ms", type=int, help="无成片时提供已核实的剪映时间线总毫秒数")
+    parser.add_argument("--timeline-fps", type=int, help="已核实的整数时间线帧率，启用时:分:秒:帧查询")
     parser.add_argument("--source", type=Path, help="原片，用于独立时码抽帧")
     try:
         build(**vars(parser.parse_args()))

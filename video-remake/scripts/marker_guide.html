@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file: blob:">
+<title>审片 · 标记说明</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#183736;--muted:#526967;--line:#dbe5e1;--brand:#09685e;--bg:#f3f6f4}
+body{margin:auto;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+header{background:#143c39;color:white}
+header>div,main{max-width:1360px;margin:auto;padding:20px 28px}
+header>div,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:21px}h2{font-size:24px}h3{font-size:18px;margin:8px 0}
+input,button,select,a{font:inherit;color:inherit;border-radius:8px}
+input,button,select{min-width:0;padding:8px 12px;background:white;border:1px solid #bdcfca}
+select{max-width:100%}button,select{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+button:enabled:hover{border-color:var(--brand);background:#f0f9f6}
+:focus-visible{outline:3px solid #ca862c;outline-offset:2px}
+header select{color:var(--ink);max-width:min(100%,480px)}header a{margin-left:auto;color:#cdfff3}
+main{display:grid;grid-template-columns:minmax(315px,36%) minmax(0,1fr);gap:22px;align-items:start}
+aside,section{background:white;border:1px solid var(--line);border-radius:14px;padding:20px;min-width:0}
+aside{position:sticky;top:16px;display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 120px)}
+small,#summary,#result{color:var(--muted);font-size:14px;display:block}
+#q{width:100%}#filters{gap:8px}#filter{flex:1}
+#list{overflow:auto;min-height:100px;border-top:1px solid var(--line)}
+#list button{display:block;border:0;border-radius:0;border-bottom:1px solid var(--line);padding:13px 10px;width:100%;text-align:left}
+#list button[aria-current=true]{background:#e2f4ed;box-shadow:inset 4px 0 var(--brand)}
+#list button span{display:block;font-size:14px;margin-top:5px}
+time{font:15px/1.5 ui-monospace,Consolas,monospace;color:var(--brand);white-space:nowrap}
+#name{margin-right:auto}#where{margin:6px 0 14px}
+article{padding:17px 0;border-top:1px solid var(--line)}
+article p{margin:5px 0;white-space:pre-line}
+article b{font-size:14px;color:var(--brand);background:#eaf6f3;padding:4px 8px;border-radius:6px}
+.decision{background:#fcf5e6;padding:9px 12px;border-radius:7px;color:#65450c}
+footer{border-top:1px solid var(--line);padding-top:15px}footer small{margin-top:7px}
+#preview{background:var(--brand);color:white}#preview:hover{background:#14554e}
+video{display:block;width:100%;max-height:42vh;background:#122724;margin-top:12px;border-radius:8px}
+[hidden]{display:none!important}
+@media(max-width:810px){
+  main{grid-template-columns:1fr;gap:12px}aside{position:static;max-height:none}#list{max-height:25vh}
+  main,header>div,aside,section{padding:14px}header a{margin-left:0}h2{font-size:20px}
+}
+</style>
+</head>
+<body>
+<header><div>
+<h1>审片标记说明</h1>
+<select id="episode" aria-label="选择视频"></select>
+<a id="download" download>下载本集审片字幕 ↓</a>
+</div></header>
+<main>
+<aside>
+  <strong id="stats"></strong>
+  <label for="q">查标记序号、明细编号、剪辑时间或关键词</label>
+  <input type="search" id="q" placeholder="输入序号或时间，如 03:12" autocomplete="off">
+  <div id="filters" class="row">
+    <select id="filter" aria-label="筛选类别"></select>
+    <button id="clear">清空筛选</button>
+  </div>
+  <small>纯数字按时间顺序查找。剪映如有增删或重排，请对照时码。可用分:秒或时:分:秒.毫秒。<span id="fps"></span></small>
+  <div id="result" role="status"></div>
+  <nav id="list" aria-label="标记列表"></nav>
+</aside>
+<section>
+  <div class="row"><h2 id="name"></h2><button id="prev">上一点</button><button id="next">下一点</button></div>
+  <div id="where"></div>
+  <div id="items"></div>
+  <footer>
+    <div class="row">
+      <button id="preview">从标记处预览</button>
+      <button id="before">提前 3 秒听</button>
+    </div>
+    <video id="movie" controls hidden playsinline preload="metadata"></video>
+    <small id="playNote" role="status"></small>
+    <small id="note"></small>
+    <small>提示字幕仅供审片，短句会延长显示。正式导出前关闭审片轨。原生标记的正文需在剪映中单独核实。</small>
+  </footer>
+</section>
+</main>
+<script type="application/json" id="marker-data">/*MARKER_DATA*/</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const episodes=JSON.parse($('marker-data').textContent);
+const movie=$('movie'), query=$('q'), filter=$('filter');
+let ep, matches=[], current=0;
+function node(tag,text,cls) {
+  const el=document.createElement(tag);
+  el.textContent=text;
+  if(cls) el.className=cls;
+  return el;
+}
+function clock(ms){
+  const sec=Math.floor(ms/1000);
+  return [Math.floor(sec/3600),Math.floor(sec/60)%60,sec%60].map(x=>String(x).padStart(2,'0')).join(':')
+    +'.'+String(ms%1000).padStart(3,'0');
+}
+function parseTime(q){
+  const m=q.match(/^(?:(\d+):)?(\d+):([0-5]?\d)(?:[.,](\d{1,3}))?$/);
+  if(!m || (m[1] && +m[2]>=60)) return null;
+  return ((+(m[1]||0)*60 + +m[2])*60 + +m[3])*1000 + +(m[4]||'').padEnd(3,'0');
+}
+function stopPreview(){
+  movie.pause();
+  movie.hidden=true;
+  movie.onloadedmetadata=null;
+  movie.onerror=null;
+  movie.removeAttribute('src');
+  movie.load();
+  $('playNote').textContent='';
+}
+function selectPoint(index){
+  stopPreview();
+  current=index;
+  const group=matches[index];
+  $('prev').disabled=index<=0;
+  $('next').disabled=index+1>=matches.length;
+  $('items').replaceChildren();
+  $('name').textContent=group?'标记 '+group.no:'没有匹配的标记';
+  $('where').replaceChildren();
+  $('preview').hidden=$('before').hidden=!group || !(group.items[0].media || ep.media);
+  if(!group) return;
+  const buttons=$('list').children;
+  for(const b of buttons) b.removeAttribute('aria-current');
+  buttons[index].setAttribute('aria-current','true');
+  buttons[index].scrollIntoView({block:'nearest'});
+  $('where').append(node('time','剪辑 '+clock(group.start)),'　共 '+group.items.length+' 条说明');
+  for(const item of group.items){
+    const box=node('article','');
+    const tag=[item.id,item.category,item.status].filter(Boolean).join(' · ');
+    box.append(node('b',tag), node('h3',item.title));
+    box.append(node('small','剪辑 '+clock(group.start)+' – '+clock(item.end)
+      +(item.orig==null?'':'　原片 '+clock(item.orig))));
+    if(item.evidence) box.append(node('p',item.evidence));
+    if(item.decision) box.append(node('p','处理与待核对事项　'+item.decision,'decision'));
+    $('items').append(box);
+  }
+}
+function refresh(){
+  const q=query.value.trim().toLowerCase().replace(/：/g,':');
+  const ordinal=q.match(/^(?:标记\s*|#)?(\d+)$/);
+  const frames=q.match(/^(\d+):([0-5]\d):([0-5]\d):(\d+)$/);
+  const t=frames?parseTime(q.slice(0,q.lastIndexOf(':'))):parseTime(q);
+  let hint='';
+  matches=ep.points.filter(g=>g.items.some(i=>!filter.value || i.category===filter.value));
+  if(frames && (!ep.fps || +frames[4]>=ep.fps)){
+    matches=[];
+    hint=ep.fps?'帧号超出本时间线范围':'未指定时间线帧率，请使用时:分:秒或小数秒';
+  } else if(t!==null && matches.length){
+    const target=frames?t+1000*Number(frames[4])/ep.fps:t;
+    const exact=matches.filter(g=>frames?Math.round(g.start*ep.fps/1000)===Math.round(target*ep.fps/1000):g.start===t);
+    if(exact.length) matches=exact;
+    else {
+      const active=matches.filter(g=>g.start<=target && g.items.some(i=>i.end>target));
+      if(active.length) {matches=active;hint='该时间位于标记时段内';}
+      else {
+        matches=[matches.reduce((a,b)=>Math.abs(a.start-target)<=Math.abs(b.start-target)?a:b)];
+        hint='无重合时段，显示最近的点';
+      }
+    }
+  } else if(ordinal) {
+    matches=matches.filter(g=>g.no===+ordinal[1]);
+  } else if(q){
+    matches=matches.filter(g=>g.items.some(i=>[i.id,i.category,i.title,i.label,i.evidence,i.decision,i.status]
+      .join(' ').toLowerCase().includes(q)));
+  }
+  $('result').textContent=hint||('找到 '+matches.length+' 个标记点');
+  $('list').replaceChildren();
+  matches.forEach((g,k)=>{
+    const b=node('button','');
+    b.append(node('strong','标记 '+g.no+'　'),node('time',clock(g.start)));
+    for(const i of g.items) b.append(node('span',i.id+'　'+i.title));
+    b.onclick=()=>selectPoint(k);
+    $('list').append(b);
+  });
+  selectPoint(0);
+}
+function clearFilters(){
+  query.value='';
+  filter.value='';
+  refresh();
+}
+function switchEpisode(){
+  ep=episodes[+$('episode').value];
+  const rows=ep.points.flatMap(g=>g.items);
+  $('stats').textContent=ep.points.length+' 个标记点 · '+rows.length+' 条说明';
+  $('fps').textContent=ep.fps?'也支持时:分:秒:帧（'+ep.fps+' 帧/秒）。':'';
+  $('note').textContent=ep.note;
+  $('download').href=ep.srt;
+  filter.replaceChildren(new Option('全部类别',''));
+  for(const cat of new Set(rows.map(r=>r.category))) filter.add(new Option(cat,cat));
+  clearFilters();
+}
+function play(offset){
+  const g=matches[current], item=g.items[0];
+  const start=Math.max(0,(item.pos??g.start)-offset);
+  const src=item.media||ep.media;
+  if(!src) return;
+  stopPreview();
+  movie.hidden=false;
+  $('playNote').textContent=(item.clip||ep.title)+' · 文件内 '+clock(start);
+  movie.onerror=()=>{$('playNote').textContent='无法读取本地媒体，请检查文件位置和格式。标记说明仍可查看。';};
+  movie.onloadedmetadata=()=>{
+    movie.currentTime=start/1000;
+    movie.play().catch(e=>{
+      if(e.name==='NotAllowedError') $('playNote').textContent='已定位，请点击播放。';
+    });
+  };
+  movie.src=src;
+}
+episodes.forEach((e,n)=>$('episode').add(new Option(e.title,n)));
+$('episode').onchange=switchEpisode;
+query.oninput=filter.onchange=refresh;
+$('clear').onclick=clearFilters;
+$('prev').onclick=()=>selectPoint(current-1);
+$('next').onclick=()=>selectPoint(current+1);
+$('preview').onclick=()=>play(0);
+$('before').onclick=()=>play(3000);
+switchEpisode();
+</script>
+</body>
+</html>
